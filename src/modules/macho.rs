@@ -95,6 +95,42 @@ extern "C" fn on_remove_image(header: *const libc::mach_header, slide: libc::int
     }
 }
 
+/// Add an image that its caller mapped itself, without dyld, so no add-image callback
+/// reports it. `header` is its Mach-O header in memory and `slide` the difference between
+/// its addresses and the ones it was linked at. Returns 0, or -1 if `header` is not a
+/// 64-bit Mach-O image with a `__TEXT` segment.
+///
+/// # Safety
+/// The image must stay mapped and unchanged until [`deregister_mapped_image`].
+pub unsafe fn register_mapped_image(header: *const libc::mach_header_64, slide: u64) -> libc::c_int {
+    if header.is_null() || (*header).magic != libc::MH_MAGIC_64 {
+        return -1;
+    }
+    match build_image(header, slide) {
+        Some((key, fp, module)) => {
+            super::image_added(key, fp, module);
+            0
+        }
+        None => -1,
+    }
+}
+
+/// Drop an image added with [`register_mapped_image`], before it is unmapped. A walk that
+/// already holds an older snapshot can still read it, so the caller must not unmap it while
+/// such a walk can run.
+///
+/// # Safety
+/// `header` and `slide` must be the ones the image was registered with, and the image must
+/// still be mapped.
+pub unsafe fn deregister_mapped_image(header: *const libc::mach_header_64, slide: u64) {
+    if header.is_null() || (*header).magic != libc::MH_MAGIC_64 {
+        return;
+    }
+    if let Some(key) = image_key(header, slide) {
+        super::image_removed(key);
+    }
+}
+
 /// First-pass scan: the image's key (`__TEXT` AVMA). Cheap.
 unsafe fn image_key(header: *const libc::mach_header_64, slide: u64) -> Option<u64> {
     let h = &*header;
