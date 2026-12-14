@@ -245,16 +245,101 @@ pub fn load_counts() -> Option<(u64, u64)> {
     counts
 }
 
+/// The start of the unwind table entry that covers `pc`, from the loaded object that
+/// contains `pc`. Takes the loader lock, which keeps the object mapped.
+pub fn function_start(pc: u64) -> Option<u64> {
+    struct Query {
+        pc: u64,
+        start: Option<u64>,
+    }
+    extern "C" fn callback(
+        info: *mut libc::dl_phdr_info,
+        _size: libc::size_t,
+        data: *mut libc::c_void,
+    ) -> libc::c_int {
+        // SAFETY: libc guarantees `info` and `data` are valid for the duration of the call.
+        let info = unsafe { &*info };
+        let query = unsafe { &mut *(data as *mut Query) };
+        if info.dlpi_phdr.is_null() || info.dlpi_phnum == 0 {
+            return 0;
+        }
+        let phdrs =
+            unsafe { core::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum as usize) };
+        let bias = info.dlpi_addr;
+        if !in_executable_segment(phdrs, bias, query.pc) {
+            return 0;
+        }
+        // SAFETY: the loader lock is held, so the object's segments stay mapped.
+        query.start = unsafe { function_start_in_object(phdrs, bias, query.pc) }
+            .filter(|&start| in_executable_segment(phdrs, bias, start));
+        1
+    }
+    let mut query = Query { pc, start: None };
+    // SAFETY: standard dl_iterate_phdr usage; callback does not unwind or call dlopen.
+    unsafe {
+        libc::dl_iterate_phdr(Some(callback), &mut query as *mut _ as *mut libc::c_void);
+    }
+    query.start
+}
+
+fn in_executable_segment(phdrs: &[libc::Elf64_Phdr], bias: u64, addr: u64) -> bool {
+    phdrs.iter().any(|ph| {
+        ph.p_type == PT_LOAD
+            && ph.p_flags & PF_X != 0
+            && addr.wrapping_sub(bias.wrapping_add(ph.p_vaddr)) < ph.p_memsz
+    })
+}
+
+/// # Safety
+/// The object with these program headers must be mapped at `bias`.
+unsafe fn function_start_in_object(phdrs: &[libc::Elf64_Phdr], bias: u64, pc: u64) -> Option<u64> {
+    use gimli::{BaseAddresses, EhFrame, EhFrameHdr, EhFrameOffset, NativeEndian, UnwindSection};
+
+    let hdr_phdr = phdrs.iter().find(|ph| ph.p_type == PT_GNU_EH_FRAME)?;
+    let hdr_avma = bias.wrapping_add(hdr_phdr.p_vaddr);
+    let hdr_len = containing_segment_end(phdrs, bias, hdr_avma)?
+        .checked_sub(hdr_avma)
+        .filter(|&room| hdr_phdr.p_memsz <= room)
+        .map(|_| hdr_phdr.p_memsz as usize)?;
+    let hdr_bytes = core::slice::from_raw_parts(hdr_avma as *const u8, hdr_len);
+    let bases = BaseAddresses::default().set_eh_frame_hdr(hdr_avma);
+    let hdr = EhFrameHdr::new(hdr_bytes, NativeEndian)
+        .parse(&bases, 8)
+        .ok()?;
+
+    let eh_frame_avma = hdr.eh_frame_ptr().direct().ok()?;
+    let eh_frame_len = containing_segment_end(phdrs, bias, eh_frame_avma)? - eh_frame_avma;
+    let eh_frame_bytes =
+        core::slice::from_raw_parts(eh_frame_avma as *const u8, eh_frame_len as usize);
+    let bases = bases.set_eh_frame(eh_frame_avma);
+    let mut eh_frame = EhFrame::new(eh_frame_bytes, NativeEndian);
+    eh_frame.set_address_size(8);
+
+    // The entry of the search table for `pc`, which must lie in `.eh_frame`.
+    let fde_avma = hdr.table()?.lookup(pc, &bases).ok()?.direct().ok()?;
+    let fde_offset = fde_avma
+        .checked_sub(eh_frame_avma)
+        .filter(|&offset| offset < eh_frame_len)?;
+    let fde = eh_frame
+        .fde_from_offset(
+            &bases,
+            EhFrameOffset(fde_offset as usize),
+            EhFrame::cie_from_offset,
+        )
+        .ok()?;
+    fde.contains(pc).then(|| fde.initial_address())
+}
+
 /// Find the end AVMA of the readable PT_LOAD segment containing `addr`.
 fn containing_segment_end(phdrs: &[libc::Elf64_Phdr], bias: u64, addr: u64) -> Option<u64> {
     for ph in phdrs {
         if ph.p_type != PT_LOAD || ph.p_flags & PF_R == 0 {
             continue;
         }
-        let lo = bias + ph.p_vaddr;
-        let hi = lo + ph.p_memsz;
-        if addr >= lo && addr < hi {
-            return Some(hi);
+        let lo = bias.wrapping_add(ph.p_vaddr);
+        match lo.checked_add(ph.p_memsz) {
+            Some(hi) if addr >= lo && addr < hi => return Some(hi),
+            _ => {}
         }
     }
     None

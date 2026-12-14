@@ -1099,3 +1099,21 @@ fn second_window_below_sp_is_read() {
     fh_cursor_fini(&mut cur);
     crate::modules::deregister_jit(text_lo);
 }
+
+/// The unwind table gives the first instruction of a function for any address inside it,
+/// and nothing for addresses that are not code.
+#[test]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn function_start_is_found_from_the_unwind_table() {
+    #[inline(never)]
+    extern "C" fn target(x: u64) -> u64 {
+        black_box(x) + 1
+    }
+    static DATA: u64 = 0;
+    let entry = target as *const () as u64;
+    black_box(target(1));
+    assert_eq!(modules::function_start(entry), Some(entry));
+    assert_eq!(modules::function_start(entry + 1), Some(entry));
+    assert_eq!(modules::function_start(0), None);
+    assert_eq!(modules::function_start(&DATA as *const u64 as u64), None);
+}

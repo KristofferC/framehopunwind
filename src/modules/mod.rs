@@ -134,6 +134,20 @@ pub fn fini() {
     }
 }
 
+/// The start of the unwind table entry that covers `pc` (`fh_find_function_start`). Off
+/// the signal path.
+pub fn function_start(pc: u64) -> Option<u64> {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        elf::function_start(pc)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    {
+        let _ = pc;
+        None
+    }
+}
+
 /// Re-scan loaded modules (`fh_modules_refresh`). Off the signal path.
 #[cfg(not(target_os = "macos"))]
 pub fn refresh() {

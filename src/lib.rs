@@ -303,6 +303,29 @@ mod api {
     pub extern "C" fn fh_deregister_jit_eh_frame(eh_frame: *const u8) {
         crate::modules::deregister_jit_eh_frame(eh_frame);
     }
+
+    /// Store in `*start` the start of the unwind table entry that covers `pc`, in the
+    /// loaded object that contains `pc`. This is the first instruction of the function,
+    /// except that a function split into parts has an entry for each part. Pass the
+    /// address of the call instruction, not the return address. Returns 1 if found, else
+    /// 0: code without an entry or in an object without `.eh_frame_hdr`, JIT code, and
+    /// every address on macOS and Windows. Not async-signal-safe.
+    ///
+    /// # Safety
+    /// `start` must be null or valid for a write.
+    #[no_mangle]
+    pub unsafe extern "C" fn fh_find_function_start(pc: u64, start: *mut u64) -> c_int {
+        if start.is_null() {
+            return 0;
+        }
+        match crate::modules::function_start(pc) {
+            Some(address) => {
+                *start = address;
+                1
+            }
+            None => 0,
+        }
+    }
 }
 
 // ===========================================================================
@@ -387,4 +410,8 @@ mod api_stub {
     pub extern "C" fn fh_deregister_jit(_text_lo: u64) {}
     #[no_mangle]
     pub extern "C" fn fh_deregister_jit_eh_frame(_eh_frame: *const u8) {}
+    #[no_mangle]
+    pub extern "C" fn fh_find_function_start(_pc: u64, _start: *mut u64) -> c_int {
+        0
+    }
 }
