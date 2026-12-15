@@ -278,8 +278,8 @@ int fh_find_function_start(uint64_t pc, uint64_t *start);
  * not report. header is the image's mach_header_64 in memory, slide the difference between
  * its addresses and those it was linked at. The load commands and the whole __TEXT segment
  * must be mapped and readable. Returns 0 on success, <0 if header is not a 64-bit Mach-O
- * image with a __TEXT segment. An image without unwind tables is accepted, and its frames
- * are unwound as those of unknown code. */
+ * image with a __TEXT segment. Registering an image again changes nothing. An image without
+ * unwind tables is accepted, and its frames are unwound as those of unknown code. */
 int fh_register_macho_image(const void *header, uint64_t slide);
 
 /* Drop an image added with fh_register_macho_image, with the same header and slide, while

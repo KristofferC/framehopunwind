@@ -301,7 +301,8 @@ mod api {
     /// `header` is the image's `mach_header_64` in memory, and `slide` the difference
     /// between its addresses and those it was linked at. The load commands and the whole
     /// `__TEXT` segment must be mapped and readable. Returns 0 on success, `<0` if `header`
-    /// is not a 64-bit Mach-O image with a `__TEXT` segment. Not async-signal-safe.
+    /// is not a 64-bit Mach-O image with a `__TEXT` segment. Registering an image again
+    /// changes nothing. Not async-signal-safe.
     #[cfg(target_os = "macos")]
     #[no_mangle]
     pub extern "C" fn fh_register_macho_image(header: *const c_void, slide: u64) -> c_int {

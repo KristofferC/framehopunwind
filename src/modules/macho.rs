@@ -357,6 +357,8 @@ mod tests {
         put64(104 + 40, 28);
         assert_eq!(unsafe { register_mapped_image(header, slide) }, 0);
         assert!(tracked());
+        // Registering it again changes nothing.
+        assert_eq!(unsafe { register_mapped_image(header, slide) }, 0);
         unsafe { deregister_mapped_image(header, slide) };
         assert!(!tracked());
     }
