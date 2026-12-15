@@ -263,6 +263,14 @@ void fh_deregister_jit(uint64_t text_lo);
  * deregister_eh_frames(Addr, Size), which only retains Addr. */
 void fh_deregister_jit_eh_frame(const uint8_t *eh_frame);
 
+/* Store in *start the start of the unwind table entry that covers pc, in the loaded
+ * object that contains pc. This is the first instruction of the function, except that a
+ * function split into parts has an entry for each part. Pass the address of the call
+ * instruction, not the return address. Returns 1 if found, else 0: code without an entry
+ * or in an object without .eh_frame_hdr, JIT code, and every address on macOS and Windows.
+ * Not async-signal-safe. */
+int fh_find_function_start(uint64_t pc, uint64_t *start);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif
