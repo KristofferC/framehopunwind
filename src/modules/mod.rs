@@ -334,6 +334,8 @@ pub(crate) fn image_added(key: u64, fp: u64, module: Option<Module<Bytes>>) {
     let mut reg = registry();
     #[cfg(target_os = "macos")]
     if reg.batching {
+        // As below, an image added again replaces the earlier one.
+        reg.pending.retain(|(k, _, _)| *k != key);
         if let Some(module) = module {
             reg.pending.push((key, fp, module));
         }

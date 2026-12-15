@@ -299,9 +299,9 @@ mod api {
 
     /// Add a Mach-O image mapped without dyld, which reports no add-image callback for it.
     /// `header` is the image's `mach_header_64` in memory, and `slide` the difference
-    /// between its addresses and those it was linked at. The image must stay mapped and
-    /// unchanged until `fh_deregister_macho_image`. Returns 0 on success, `<0` if `header`
-    /// is not a 64-bit Mach-O image. Not async-signal-safe.
+    /// between its addresses and those it was linked at. The load commands and the whole
+    /// `__TEXT` segment must be mapped and readable. Returns 0 on success, `<0` if `header`
+    /// is not a 64-bit Mach-O image with a `__TEXT` segment. Not async-signal-safe.
     #[cfg(target_os = "macos")]
     #[no_mangle]
     pub extern "C" fn fh_register_macho_image(header: *const c_void, slide: u64) -> c_int {
@@ -309,9 +309,9 @@ mod api {
         unsafe { crate::modules::macho::register_mapped_image(header.cast(), slide) }
     }
 
-    /// Drop an image added with `fh_register_macho_image`, while it is still mapped. Walks
-    /// that started before this call may still read the image, so the caller unmaps it only
-    /// once none of those can be running. Not async-signal-safe.
+    /// Drop an image added with `fh_register_macho_image`, while it is still mapped. A walk
+    /// that started before this call returns may still read the image, so the caller keeps
+    /// it mapped and unchanged until none of those can be running. Not async-signal-safe.
     #[cfg(target_os = "macos")]
     #[no_mangle]
     pub extern "C" fn fh_deregister_macho_image(header: *const c_void, slide: u64) {
